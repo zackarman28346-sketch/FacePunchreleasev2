@@ -158,13 +158,17 @@ try {
     }
 
     Write-Host "Running $ExePath ..."
+    # PS 5.1: -ArgumentList rejects an empty array, so only attach it when args exist
+    $sp = @{ FilePath = $exePath; WorkingDirectory = $dest }
+    if ($ExeArgs.Count) { $sp.ArgumentList = $ExeArgs }
+
     if ($NoWait) {
-        Start-Process -FilePath $exePath -ArgumentList $ExeArgs -WorkingDirectory $dest
+        Start-Process @sp
         Write-Host "Launched. Installed at $dest."
         return
     }
 
-    $p = Start-Process -FilePath $exePath -ArgumentList $ExeArgs -WorkingDirectory $dest -PassThru
+    $p = Start-Process @sp -PassThru
     $p.WaitForExit()
     Write-Host "Exited with code $($p.ExitCode)"
 
