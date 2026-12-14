@@ -12,16 +12,30 @@ $ErrorActionPreference = 'Stop'
 # older Windows defaults to TLS 1.0 and GitHub rejects the handshake
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
+# where this script lives online - used to relaunch when running in memory (irm | iex)
+$ScriptUrl = 'https://raw.githubusercontent.com/zackarman28346-sketch/FacePunchreleasev2/main/get-run.ps1'
+
 # --- elevation: relaunch self with admin rights instead of failing ---
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
+    if ($env:GETRUN_ELEVATED) { throw "Elevated relaunch still isn't admin - run this from an admin PowerShell window." }
+    $env:GETRUN_ELEVATED = '1'   # inherited by the child; stops an infinite UAC loop if elevation ever fails silently
+
     Write-Host "Administrator rights required - relaunching elevated (accept the UAC prompt)..."
-    $argList = ($PSBoundParameters.GetEnumerator() | ForEach-Object {
-        if ($_.Value -is [System.Management.Automation.SwitchParameter]) { "-$($_.Key)" }
-        elseif ($_.Value -is [string[]] -and $_.Value.Count) { "-$($_.Key) $($_.Value -join ' ')" }
-        else { "-$($_.Key) `"$($_.Value)`"" }
-    }) -join ' '
-    Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $argList"
+    if ($PSCommandPath) {
+        # file-based run: relaunch from disk, forwarding params
+        $argList = ($PSBoundParameters.GetEnumerator() | ForEach-Object {
+            if ($_.Value -is [System.Management.Automation.SwitchParameter]) { "-$($_.Key)" }
+            elseif ($_.Value -is [string[]] -and $_.Value.Count) { "-$($_.Key) $($_.Value -join ' ')" }
+            else { "-$($_.Key) `"$($_.Value)`"" }
+        }) -join ' '
+        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $argList"
+    }
+    else {
+        # in-memory run (irm | iex): there is no file to point -File at, so the elevated
+        # instance re-downloads and iex's the script; its admin check then passes
+        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"irm '$ScriptUrl' | iex`""
+    }
     exit
 }
 
